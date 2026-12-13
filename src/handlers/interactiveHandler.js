@@ -227,7 +227,7 @@ async function handleInteractiveMessage({
   // Handle payment selections separately because their IDs
   // contain a dynamic order ID.
   if (
-    buttonId.startsWith("PAYMENT_UPI:") ||
+    buttonId.startsWith("PAYMENT_ONLINE:") ||
     buttonId.startsWith("PAYMENT_CASH:")
   ) {
     await handlePaymentSelection({
