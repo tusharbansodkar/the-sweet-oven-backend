@@ -5,7 +5,7 @@ const ACTIVE_PAYMENT_STATUSES = ["pending", "verification_pending"];
 
 async function createOrGetPayment({ orderId, businessId, customerId, method }) {
   // Validate the payment method.
-  if (!["upi", "cash"].includes(method)) {
+  if (!["online", "cash"].includes(method)) {
     throw new Error("Invalid payment method.");
   }
 

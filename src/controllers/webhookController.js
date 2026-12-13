@@ -150,7 +150,7 @@ async function processIncomingMessage(body) {
         const isPaymentSelection =
           messageType === "interactive" &&
           message.interactive?.type === "button_reply" &&
-          ["PAYMENT_UPI", "PAYMENT_CASH"].some((prefix) =>
+          ["PAYMENT_ONLINE", "PAYMENT_CASH"].some((prefix) =>
             message.interactive.button_reply.id.startsWith(`${prefix}:`),
           );
 

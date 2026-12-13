@@ -39,7 +39,7 @@ const paymentSchema = new mongoose.Schema(
 
     method: {
       type: String,
-      enum: ["upi", "cash"],
+      enum: ["upi", "cash", "online"],
       required: true,
     },
 

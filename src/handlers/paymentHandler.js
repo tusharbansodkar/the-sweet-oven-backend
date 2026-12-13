@@ -17,7 +17,7 @@ async function handlePaymentSelection({
   const [paymentAction, orderId] = buttonId.split(":");
 
   const paymentMethods = {
-    PAYMENT_UPI: "upi",
+    PAYMENT_ONLINE: "online",
     PAYMENT_CASH: "cash",
   };
 
@@ -35,8 +35,8 @@ async function handlePaymentSelection({
     method,
   });
 
-  // Retrieve business payment settings for UPI instructions.
-  if (method === "upi") {
+  // Retrieve business payment settings for online payment instructions.
+  if (method === "online") {
     const business = await Business.findOne({
       _id: businessId,
       isActive: true,

@@ -19,8 +19,8 @@ async function sendPaymentMethodSelection(order) {
 
   const buttons = [
     {
-      id: `PAYMENT_UPI:${order._id}`,
-      title: "Pay using UPI",
+      id: `PAYMENT_ONLINE:${order._id}`,
+      title: "Pay Now",
     },
   ];
 
