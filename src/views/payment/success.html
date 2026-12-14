@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#fffaf5" />
+    <title>Payment Successful | {{BUSINESS_NAME}}</title>
+
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+
+      body {
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        font-family: Inter, Arial, sans-serif;
+        background:
+          radial-gradient(circle at 10% 10%, #ffe8d5 0, transparent 35%),
+          radial-gradient(circle at 90% 90%, #e5f5e8 0, transparent 35%),
+          #fffaf5;
+        color: #29251f;
+        overflow-x: hidden;
+      }
+
+      .card {
+        position: relative;
+        width: 100%;
+        max-width: 460px;
+        padding: 44px 32px;
+        text-align: center;
+        background: rgba(255, 255, 255, 0.94);
+        border: 1px solid #f2e8df;
+        border-radius: 28px;
+        box-shadow: 0 20px 70px rgba(80, 48, 20, 0.09);
+        animation: cardEnter 0.7s ease both;
+      }
+
+      .success-icon {
+        width: 104px;
+        height: 104px;
+        margin: 0 auto 28px;
+        display: grid;
+        place-items: center;
+        border-radius: 50%;
+        background: #e8f8ed;
+        animation: iconPop 0.65s 0.2s cubic-bezier(0.2, 1.5, 0.5, 1) both;
+      }
+
+      .success-icon svg {
+        width: 52px;
+        height: 52px;
+        stroke: #219653;
+        stroke-width: 4;
+        fill: none;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      .success-icon path {
+        stroke-dasharray: 48;
+        stroke-dashoffset: 48;
+        animation: drawCheck 0.55s 0.65s ease forwards;
+      }
+
+      .eyebrow {
+        margin-bottom: 12px;
+        color: #219653;
+        font-size: 12px;
+        font-weight: 800;
+        letter-spacing: 2px;
+        text-transform: uppercase;
+      }
+
+      h1 {
+        margin-bottom: 12px;
+        font-size: clamp(27px, 6vw, 34px);
+        letter-spacing: -1px;
+      }
+
+      .description {
+        max-width: 330px;
+        margin: 0 auto;
+        color: #77716a;
+        font-size: 15px;
+        line-height: 1.7;
+      }
+
+      .payment-details {
+        margin: 30px 0;
+        padding: 22px;
+        text-align: left;
+        background: #fffaf5;
+        border: 1px solid #f2e8df;
+        border-radius: 18px;
+      }
+
+      .detail-label {
+        color: #81796f;
+        font-size: 13px;
+      }
+
+      .amount {
+        display: block;
+        margin-top: 7px;
+        color: #29251f;
+        font-size: 30px;
+        font-weight: 800;
+      }
+
+      .status {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 16px;
+        color: #219653;
+        font-size: 13px;
+        font-weight: 700;
+      }
+
+      .status-dot {
+        width: 9px;
+        height: 9px;
+        background: #219653;
+        border-radius: 50%;
+        box-shadow: 0 0 0 4px #dff4e6;
+      }
+
+      .whatsapp-button {
+        width: 100%;
+        min-height: 54px;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        gap: 10px;
+        padding: 15px 20px;
+        color: white;
+        background: #20b866;
+        border-radius: 14px;
+        text-decoration: none;
+        font-size: 15px;
+        font-weight: 750;
+        transition:
+          transform 0.2s,
+          background 0.2s,
+          box-shadow 0.2s;
+        box-shadow: 0 8px 20px rgba(32, 184, 102, 0.2);
+      }
+
+      .whatsapp-button:hover {
+        background: #159b54;
+        transform: translateY(-2px);
+        box-shadow: 0 12px 24px rgba(32, 184, 102, 0.25);
+      }
+
+      .whatsapp-button svg {
+        width: 21px;
+        height: 21px;
+        fill: currentColor;
+      }
+
+      .footer {
+        margin-top: 24px;
+        color: #9a9288;
+        font-size: 12px;
+        line-height: 1.6;
+      }
+
+      .sparkle {
+        position: absolute;
+        color: #e5b65d;
+        font-size: 20px;
+        animation: float 3s ease-in-out infinite;
+        pointer-events: none;
+      }
+
+      .sparkle.one {
+        top: 85px;
+        left: 35px;
+      }
+
+      .sparkle.two {
+        top: 125px;
+        right: 35px;
+        animation-delay: 1s;
+      }
+
+      @keyframes cardEnter {
+        from {
+          opacity: 0;
+          transform: translateY(25px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+
+      @keyframes iconPop {
+        from {
+          opacity: 0;
+          transform: scale(0.5);
+        }
+        to {
+          opacity: 1;
+          transform: scale(1);
+        }
+      }
+
+      @keyframes drawCheck {
+        to {
+          stroke-dashoffset: 0;
+        }
+      }
+
+      @keyframes float {
+        0%,
+        100% {
+          transform: translateY(0) rotate(0);
+        }
+        50% {
+          transform: translateY(-9px) rotate(15deg);
+        }
+      }
+
+      @media (max-width: 480px) {
+        body {
+          padding: 16px;
+        }
+
+        .card {
+          padding: 38px 22px;
+          border-radius: 24px;
+        }
+
+        .success-icon {
+          width: 90px;
+          height: 90px;
+        }
+
+        .payment-details {
+          padding: 18px;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation-duration: 0.01ms !important;
+          animation-iteration-count: 1 !important;
+          transition-duration: 0.01ms !important;
+        }
+      }
+    </style>
+  </head>
+
+  <body>
+    <main class="card">
+      <span class="sparkle one">✦</span>
+      <span class="sparkle two">✧</span>
+
+      <div class="success-icon">
+        <svg viewBox="0 0 52 52" aria-hidden="true">
+          <path d="M13 27 L22 36 L40 17" />
+        </svg>
+      </div>
+
+      <p class="eyebrow">Payment confirmed</p>
+
+      <h1>Thank you! 🎉</h1>
+
+      <p class="description">
+        Your payment was successful. We appreciate your order and can't wait to
+        serve you!
+      </p>
+
+      <section class="payment-details">
+        <span class="detail-label">Amount paid</span>
+        <strong class="amount">₹{{AMOUNT}}</strong>
+
+        <div class="status">
+          <span class="status-dot"></span>
+          Successfully paid
+        </div>
+      </section>
+
+      <a
+        class="whatsapp-button"
+        href="{{WHATSAPP_URL}}"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="M20.5 3.5A11.8 11.8 0 0 0 12.1 0C5.6 0 .3 5.3.3 11.8c0 2.1.6 4.1 1.6 5.9L.2 24l6.5-1.7a11.8 11.8 0 0 0 5.4 1.3h.1c6.5 0 11.8-5.3 11.8-11.8 0-3.1-1.2-6-3.5-8.3ZM12.2 21.6c-1.7 0-3.4-.5-4.9-1.4l-.4-.2-3.9 1 1-3.8-.3-.4a9.7 9.7 0 1 1 8.5 4.8Zm5.3-7.3c-.3-.2-1.8-.9-2.1-1-.3-.1-.5-.2-.7.2-.2.3-.8 1-1 1.2-.2.2-.4.2-.7.1-.3-.2-1.3-.5-2.5-1.6-.9-.8-1.5-1.8-1.7-2.1-.2-.3 0-.5.1-.6l.5-.6c.2-.2.2-.3.3-.5.1-.2 0-.4 0-.6-.1-.2-.7-1.7-.9-2.3-.2-.6-.5-.5-.7-.5h-.6c-.2 0-.6.1-.9.4-.3.3-1.2 1.1-1.2 2.7s1.2 3.1 1.4 3.3c.2.2 2.3 3.5 5.5 4.9.8.4 1.4.6 1.9.7.8.3 1.5.2 2 .1.6-.1 1.8-.7 2-1.4.3-.7.3-1.3.2-1.4-.1-.2-.3-.3-.6-.4Z"
+          />
+        </svg>
+        Continue on WhatsApp
+      </a>
+
+      <p class="footer">
+        {{BUSINESS_NAME}}<br />
+        You can safely close this page after returning to WhatsApp.
+      </p>
+    </main>
+  </body>
+</html>
