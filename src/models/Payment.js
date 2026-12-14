@@ -55,7 +55,19 @@ const paymentSchema = new mongoose.Schema(
       default: "pending",
     },
 
-    upiTransactionId: {
+    razorpayPaymentLinkId: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+
+    razorpayPaymentId: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+
+    razorpayPaymentLinkStatus: {
       type: String,
       trim: true,
       default: "",

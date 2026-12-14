@@ -2,6 +2,7 @@ require("dotenv").config();
 const connectDB = require("./config/db");
 const express = require("express");
 const orderRoutes = require("./routes/orderRoutes");
+const paymentRoutes = require("./routes/paymentRoutes");
 
 const {
   verifyWebhook,
@@ -21,6 +22,8 @@ app.get("/", (req, res) => {
   res.send("Welcome to the Order Management API");
 });
 app.use("/api/orders", orderRoutes);
+
+app.use("/api/payments", paymentRoutes);
 
 function startServer() {
   connectDB().then(() => {

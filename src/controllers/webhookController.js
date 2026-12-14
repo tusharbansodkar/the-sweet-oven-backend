@@ -180,26 +180,15 @@ async function processIncomingMessage(body) {
           });
           break;
 
-        case "text": {
-          const utrHandled = await handleUtrSubmission({
+        case "text":
+          await handleTextMessage({
             message,
             sender,
-            businessId,
-            customerId: customer._id,
-            sendTextMessage,
+            conversation,
+            sendInteractiveButtons,
           });
 
-          if (!utrHandled) {
-            await handleTextMessage({
-              message,
-              sender,
-              conversation,
-              sendInteractiveButtons,
-            });
-          }
-
           break;
-        }
 
         case "interactive":
           await handleInteractiveMessage({

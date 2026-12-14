@@ -1,11 +1,12 @@
-const Order = require("../models/Order");
 const Business = require("../models/Business");
-
-const { submitUpiUtr } = require("../services/paymentService");
 
 const { createOrGetPayment } = require("../services/paymentService");
 
 const { sendTextMessage } = require("../services/whatsappService");
+
+const {
+  generateRazorpayPaymentLink,
+} = require("../services/paymentlinkService");
 
 async function handlePaymentSelection({
   buttonId,
@@ -40,28 +41,20 @@ async function handlePaymentSelection({
     const business = await Business.findOne({
       _id: businessId,
       isActive: true,
-    }).select("name paymentSettings");
+    }).select("name");
 
     if (!business) {
       throw new Error("Business not found.");
     }
 
-    const upiId = business.paymentSettings?.upiId;
-
-    if (!upiId) {
-      await sendTextMessage(
-        sender,
-        "UPI payment is currently unavailable. Please contact the bakery.",
-      );
-      return payment;
-    }
+    const payLink = await generateRazorpayPaymentLink(payment);
 
     const message =
-      `Please pay ₹${(payment.amountPaise / 100).toFixed(2)} ` +
-      `to ${business.name} using UPI.\n\n` +
-      `UPI ID: ${upiId}\n\n` +
-      "After completing your payment, please share the UTR (transaction reference number) here.\n\n" +
-      "Your payment will be marked as pending verification until the bakery confirms receipt.";
+      `Please pay *₹${(payment.amountPaise / 100).toFixed(2)}* ` +
+      `to ${business.name} by clicking the payment link.\n\n` +
+      `Link: ${payLink}\n\n` +
+      "Your order will be processed once the payment is completed.\n\n" +
+      "The payment link will expire in 20 minutes.";
 
     await sendTextMessage(sender, message);
 
@@ -71,61 +64,12 @@ async function handlePaymentSelection({
   // Cash payment instructions.
   await sendTextMessage(
     sender,
-    `Your order payment of ₹${(payment.amountPaise / 100).toFixed(2)} is set to Cash on Pickup.\n\nPlease pay at the bakery when collecting your order.`,
+    `Your order payment of *₹${(payment.amountPaise / 100).toFixed(2)}* is set to Cash on Pickup.\n\nPlease pay at the ${business.name} when collecting your order.`,
   );
 
   return payment;
 }
 
-async function handleUtrSubmission({
-  message,
-  sender,
-  businessId,
-  customerId,
-  sendTextMessage,
-}) {
-  const utr = message.text?.body?.trim();
-
-  // Let ordinary messages continue to the text handler.
-  if (!/^\d{12}$/.test(utr || "")) {
-    return false;
-  }
-
-  try {
-    const result = await submitUpiUtr({
-      businessId,
-      customerId,
-      utr,
-    });
-
-    if (result.alreadySubmitted) {
-      await sendTextMessage(
-        sender,
-        "We've already received this UTR. Your payment is awaiting verification by our team. ❤️",
-      );
-
-      return true;
-    }
-
-    await sendTextMessage(
-      sender,
-      "Thank you! ❤️ We've received your UTR successfully.\n\n" +
-        "Your payment is now awaiting verification by our team. " +
-        "We'll update you once it's verified.",
-    );
-
-    return true;
-  } catch (error) {
-    await sendTextMessage(
-      sender,
-      `${error.message}\n\nPlease check your transaction reference or contact our team for assistance.`,
-    );
-
-    return true;
-  }
-}
-
 module.exports = {
   handlePaymentSelection,
-  handleUtrSubmission,
 };
