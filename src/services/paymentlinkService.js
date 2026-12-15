@@ -57,8 +57,6 @@ async function generateRazorpayPaymentLink(payment) {
       throw new Error("Could not associate payment link with payment.");
     }
 
-    console.log("Razorpay payment link created:", paymentLink);
-
     return paymentLink.short_url;
   } catch (err) {
     console.error("Error initializing Razorpay:", err);

@@ -83,6 +83,28 @@ const paymentSchema = new mongoose.Schema(
       trim: true,
       default: "",
     },
+
+    successNotificationStatus: {
+      type: String,
+      enum: ["not_applicable", "pending", "sending", "sent", "failed"],
+      default: "not_applicable",
+    },
+
+    failureNotificationStatus: {
+      type: String,
+      enum: ["not_applicable", "pending", "sending", "sent", "failed"],
+      default: "not_applicable",
+    },
+
+    successNotificationSentAt: {
+      type: Date,
+      default: null,
+    },
+
+    failureNotificationSentAt: {
+      type: Date,
+      default: null,
+    },
   },
   {
     timestamps: true,

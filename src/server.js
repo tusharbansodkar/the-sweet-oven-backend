@@ -9,20 +9,27 @@ const {
   receiveWebhook,
 } = require("./controllers/webhookController");
 
+const { razorpayWebhook } = require("./controllers/paymentController");
+
 const app = express();
+
+// Razorpay webhook must receive the original raw request body.
+// Register this BEFORE express.json().
+app.post(
+  "/api/payments/razorpay/webhook",
+  express.raw({ type: "application/json" }),
+  razorpayWebhook,
+);
 
 app.use(express.json());
 
 const PORT = process.env.PORT || 5000;
 
-// Webhook routes
+// Whatsapp Webhook routes
 app.get("/webhook", verifyWebhook);
 app.post("/webhook", receiveWebhook);
-app.get("/", (req, res) => {
-  res.send("Welcome to the Order Management API");
-});
-app.use("/api/orders", orderRoutes);
 
+app.use("/api/orders", orderRoutes);
 app.use("/api/payments", paymentRoutes);
 
 function startServer() {
