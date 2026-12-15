@@ -12,8 +12,6 @@ const { handleInteractiveMessage } = require("../handlers/interactiveHandler");
 
 const { handleTextMessage } = require("../handlers/textHandler");
 
-const { handleUtrSubmission } = require("../handlers/paymentHandler");
-
 const Business = require("../models/Business");
 const Customer = require("../models/Customer");
 const Conversation = require("../models/Conversation");
