@@ -15,6 +15,8 @@ const path = require("path");
 const Payment = require("../models/Payment");
 const Business = require("../models/Business");
 
+const WebhookEvent = require("../models/webhookEvent");
+
 const razorpay = new Razorpay({
   key_id: process.env.RAZORPAY_KEY_ID,
   key_secret: process.env.RAZORPAY_KEY_SECRET,
@@ -51,6 +53,23 @@ async function renderPaymentPage(res, pageName, data = {}) {
   }
 
   return res.status(200).type("html").send(html);
+}
+
+async function finishWebhookEvent(webhookEvent, status, error = "") {
+  if (!webhookEvent) return;
+
+  const isProcessed = status === "processed";
+
+  await WebhookEvent.updateOne(
+    { _id: webhookEvent._id },
+    {
+      $set: {
+        status,
+        processedAt: isProcessed ? new Date() : null,
+        error,
+      },
+    },
+  );
 }
 
 async function razorpayCallback(req, res) {
@@ -202,6 +221,8 @@ async function razorpayCallback(req, res) {
 }
 
 async function razorpayWebhook(req, res) {
+  let webhookEvent = null;
+
   try {
     const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
     const signature = req.headers["x-razorpay-signature"];
@@ -229,8 +250,64 @@ async function razorpayWebhook(req, res) {
 
     // Parse the payload only AFTER signature verification.
     const eventPayload = JSON.parse(req.body.toString("utf8"));
+    const eventId = req.headers["x-razorpay-event-id"];
+    const eventType = eventPayload.event;
 
-    const event = eventPayload.event;
+    if (!eventId) {
+      return res.status(400).send("Missing Razorpay event ID.");
+    }
+
+    try {
+      webhookEvent = await WebhookEvent.create({
+        eventId,
+        eventType,
+        status: "processing",
+      });
+    } catch (error) {
+      if (error.code !== 11000) {
+        throw error;
+      }
+
+      // This event ID has already been received.
+      const existingEvent = await WebhookEvent.findOne({ eventId });
+
+      if (existingEvent?.status === "processed") {
+        return res.status(200).json({
+          received: true,
+          message: "Duplicate event already processed.",
+        });
+      }
+
+      if (existingEvent?.status === "processing") {
+        // Let Razorpay retry rather than acknowledge an event
+        // whose first delivery may still fail.
+        return res.status(500).json({
+          received: false,
+          message: "Event is currently being processed. Please retry.",
+        });
+      }
+
+      if (existingEvent?.status === "failed") {
+        // Allow a failed event to be retried.
+        webhookEvent = await WebhookEvent.findOneAndUpdate(
+          { eventId, status: "failed" },
+          {
+            $set: {
+              status: "processing",
+              processedAt: null,
+              error: "",
+            },
+          },
+          { new: true },
+        );
+
+        if (!webhookEvent) {
+          return res.status(500).send("Could not retry webhook event.");
+        }
+      } else {
+        return res.status(500).send("Could not register webhook event.");
+      }
+    }
 
     console.log("Razorpay webhook received:", {
       event: eventPayload.event,
@@ -243,8 +320,9 @@ async function razorpayWebhook(req, res) {
         "payment_link.paid",
         "payment_link.expired",
         "payment_link.cancelled",
-      ].includes(event)
+      ].includes(eventType)
     ) {
+      await finishWebhookEvent(webhookEvent, "processed");
       return res.status(200).json({
         received: true,
         message: "Event ignored.",
@@ -254,6 +332,12 @@ async function razorpayWebhook(req, res) {
     const paymentLink = eventPayload.payload?.payment_link?.entity;
 
     if (!paymentLink?.id || !paymentLink?.reference_id) {
+      await finishWebhookEvent(
+        webhookEvent,
+        "failed",
+        "Invalid Payment Link payload.",
+      );
+
       return res.status(400).send("Invalid Payment Link payload.");
     }
 
@@ -265,19 +349,30 @@ async function razorpayWebhook(req, res) {
 
     if (!payment) {
       // This may be a duplicate event or an already-finalized payment.
-      return res.status(200).json({
-        received: true,
+      await finishWebhookEvent(
+        webhookEvent,
+        "failed",
+        "Payment record not found.",
+      );
+
+      return res.status(500).json({
+        received: false,
         message: "Payment not found or already finalized.",
       });
     }
 
     if (paymentLink.reference_id !== payment._id.toString()) {
       console.error("Razorpay webhook reference ID mismatch.");
+      await finishWebhookEvent(
+        webhookEvent,
+        "failed",
+        "Reference ID mismatch.",
+      );
       return res.status(400).send("Reference ID mismatch.");
     }
 
     // SUCCESSFUL PAYMENT
-    if (event === "payment_link.paid") {
+    if (eventType === "payment_link.paid") {
       const razorpayPayment = eventPayload.payload?.payment?.entity;
 
       const isPaymentValid =
@@ -291,6 +386,11 @@ async function razorpayWebhook(req, res) {
 
       if (!isPaymentValid) {
         console.error("Razorpay webhook payment details mismatch.");
+        await finishWebhookEvent(
+          webhookEvent,
+          "failed",
+          "Payment details mismatch.",
+        );
         return res.status(400).send("Payment details mismatch.");
       }
 
@@ -331,20 +431,23 @@ async function razorpayWebhook(req, res) {
           razorpayPaymentId: razorpayPayment.id,
         }));
 
-      if (confirmedPayment) {
-        await sendPaymentSuccessNotification(confirmedPayment._id);
+      if (!confirmedPayment) {
+        throw new Error(
+          "Payment could not be confirmed after processing the paid event.",
+        );
       }
+
+      await sendPaymentSuccessNotification(confirmedPayment._id);
     }
 
     // EXPIRED OR CANCELLED PAYMENT LINK
-
-    // EXPIRED OR CANCELLED PAYMENT LINK
     if (
-      event === "payment_link.expired" ||
-      event === "payment_link.cancelled"
+      eventType === "payment_link.expired" ||
+      eventType === "payment_link.cancelled"
     ) {
       // Don't mark a link as failed if it has received money.
       if (paymentLink.amount_paid > 0) {
+        await finishWebhookEvent(webhookEvent, "processed");
         return res.status(200).json({
           received: true,
           message: "Payment Link has received a partial payment.",
@@ -372,7 +475,7 @@ async function razorpayWebhook(req, res) {
 
       console.log(
         updatedPayment
-          ? `Payment marked failed: ${event}`
+          ? `Payment marked failed: ${eventType}`
           : "Payment was already finalized.",
       );
 
@@ -391,9 +494,22 @@ async function razorpayWebhook(req, res) {
       }
     }
 
+    await finishWebhookEvent(webhookEvent, "processed");
+
     return res.status(200).json({ received: true });
   } catch (error) {
     console.error("Razorpay webhook error:", error.message);
+
+    if (webhookEvent) {
+      try {
+        await finishWebhookEvent(webhookEvent, "failed", error.message);
+      } catch (updateError) {
+        console.error(
+          "Could not update webhook event status:",
+          updateError.message,
+        );
+      }
+    }
     return res.status(500).send("Webhook processing failed.");
   }
 }
