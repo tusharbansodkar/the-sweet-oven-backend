@@ -1,12 +1,6 @@
 const { randomUUID } = require("crypto");
 const Product = require("../models/Product");
-
-function formatCurrency(amountInPaise) {
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-  }).format(amountInPaise / 100);
-}
+const { formatPrice } = require("../utils/formatPrice");
 
 async function handleOrderMessage({
   message,
@@ -122,7 +116,7 @@ async function handleOrderMessage({
   const productSummary = cartItems
     .map(
       (item) =>
-        `• ${item.name} × ${item.quantity} — ${formatCurrency(item.lineTotalPaise)}`,
+        `• ${item.name} × ${item.quantity} — ${formatPrice(item.lineTotalPaise)}`,
     )
     .join("\n");
 
@@ -131,7 +125,7 @@ async function handleOrderMessage({
     `Here's what you've selected:\n\n` +
     `${productSummary}\n\n` +
     `━━━━━━━━━━━━━━\n` +
-    `*Total: ${formatCurrency(totalPaise)}*\n` +
+    `*Total: ${formatPrice(totalPaise)}*\n` +
     `━━━━━━━━━━━━━━\n\n` +
     `Please review your cart. Our team will verify availability before confirming your order. ❤️`;
 
@@ -214,6 +208,7 @@ async function handleOrderMessage({
   // Send summary with confirmation buttons
   await sendInteractiveButtons(sender, summaryMessage, [
     { id: "CONFIRM_ORDER", title: "Confirm Order" },
+    { id: "MANAGE_CART", title: "Manage Cart" },
     { id: "MODIFY_CART", title: "Modify Cart" },
   ]);
 
