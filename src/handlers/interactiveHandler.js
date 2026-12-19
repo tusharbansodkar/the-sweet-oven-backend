@@ -1,146 +1,73 @@
-const Order = require("../models/Order");
-const Business = require("../models/Business");
 const Product = require("../models/Product");
+const { randomUUID } = require("crypto");
 const { handlePaymentSelection } = require("./paymentHandler");
+const { formatPrice } = require("../utils/formatPrice");
+const {
+  createOrGetOrder,
+  revalidatePendingOrder,
+} = require("../utils/orderUtils");
+const {
+  sendExploreProducts,
+  addExploreSelectionToCart,
+} = require("../utils/exploreUtils");
 
-async function revalidatePendingOrder(conversation) {
-  const pendingOrder = conversation.context?.pendingOrder;
-  const productIds = pendingOrder.items.map((item) => item.productId);
+const EXPLORE_CATEGORIES = {
+  CAKES: "cakes",
+  PASTRIES: "pastries",
+  COOKIES_BROWNIES: "brownies-cookies",
+  SPECIAL_TREATS: "special-treats",
+};
 
-  const products = await Product.find({
-    _id: { $in: productIds },
-    businessId: conversation.businessId,
-  }).select("_id name unit pricePaise isAvailable");
-
-  const productMap = new Map(
-    products.map((product) => [product._id.toString(), product]),
-  );
-
-  const updatedItems = [];
-  let hasPriceChanged = false;
-
-  for (const item of pendingOrder.items) {
-    const product = productMap.get(item.productId.toString());
-
-    // Product no longer exists or is unavailable.
-    if (!product || !product.isAvailable) {
-      return {
-        valid: false,
-        reason: "PRODUCT_UNAVAILABLE",
-        productName: item.name,
-      };
-    }
-
-    if (!Number.isSafeInteger(product.pricePaise) || product.pricePaise < 0) {
-      throw new Error(`Invalid price for product: ${product.name}`);
-    }
-
-    const lineTotalPaise = product.pricePaise * item.quantity;
-
-    if (!Number.isSafeInteger(lineTotalPaise)) {
-      throw new Error(`Invalid line total for product: ${product.name}`);
-    }
-
-    if (product.pricePaise !== item.unitPricePaise) {
-      hasPriceChanged = true;
-    }
-
-    updatedItems.push({
-      ...item,
-      name: product.name,
-      unit: product.unit,
-      unitPricePaise: product.pricePaise,
-      lineTotalPaise,
-    });
-  }
-
-  const totalPaise = updatedItems.reduce(
-    (total, item) => total + item.lineTotalPaise,
-    0,
-  );
-
-  if (!Number.isSafeInteger(totalPaise)) {
-    throw new Error("Invalid order total.");
-  }
-
-  return {
-    valid: true,
-    hasPriceChanged,
-    updatedItems,
-    totalPaise,
-  };
-}
-
-async function createOrGetOrder(conversation) {
+async function sendPendingCartSummary({
+  sender,
+  conversation,
+  sendTextMessage,
+}) {
   const pendingOrder = conversation.context?.pendingOrder;
 
-  if (!pendingOrder?.cartId) {
-    throw new Error("Pending cart ID is missing.");
-  }
-
-  const business = await Business.findById(conversation.businessId).select(
-    "currency",
-  );
-
-  if (!business) {
-    throw new Error("Business not found.");
-  }
-
-  const orderData = {
-    businessId: conversation.businessId,
-    customerId: conversation.customerId,
-    conversationId: conversation._id,
-    cartId: pendingOrder.cartId,
-    items: pendingOrder.items.map((item) => ({
-      productId: item.productId,
-      retailerId: item.retailerId,
-      productName: item.name,
-      unit: item.unit,
-      quantity: item.quantity,
-      unitPricePaise: item.unitPricePaise,
-      lineTotalPaise: item.lineTotalPaise,
-    })),
-    subtotalPaise: pendingOrder.totalPaise,
-    deliveryFeePaise: 0,
-    discountPaise: 0,
-    totalPaise: pendingOrder.totalPaise,
-    currency: business.currency,
-    fulfilmentType: "pickup",
-  };
-
-  try {
-    const order = await Order.findOneAndUpdate(
-      {
-        businessId: conversation.businessId,
-        cartId: pendingOrder.cartId,
-      },
-      {
-        $setOnInsert: orderData,
-      },
-      {
-        new: true,
-        upsert: true,
-        runValidators: true,
-        setDefaultsOnInsert: true,
-      },
+  if (!pendingOrder || !Array.isArray(pendingOrder.items)) {
+    await sendTextMessage(
+      sender,
+      "You don't have an active cart right now. Explore our menu to add something delicious! ❤️",
     );
-
-    return order;
-  } catch (error) {
-    // Another simultaneous request may have created this order.
-    if (error.code === 11000) {
-      const existingOrder = await Order.findOne({
-        businessId: conversation.businessId,
-        cartId: pendingOrder.cartId,
-      });
-
-      if (existingOrder) {
-        return existingOrder;
-      }
-    }
-
-    throw error;
+    return;
   }
+
+  if (
+    conversation.currentState !== "AWAITING_CUSTOMER_CONFIRMATION" ||
+    pendingOrder.orderId
+  ) {
+    await sendTextMessage(
+      sender,
+      "Your cart cannot be managed at this stage. Please complete your current order process first. ❤️",
+    );
+    return;
+  }
+
+  if (pendingOrder.items.length === 0) {
+    await sendTextMessage(
+      sender,
+      "Your cart is empty. Explore our menu to add something delicious! ❤️",
+    );
+    return;
+  }
+
+  const productSummary = pendingOrder.items
+    .map(
+      (item) =>
+        `• ${item.name} × ${item.quantity} — ${formatPrice(item.lineTotalPaise)}`,
+    )
+    .join("\n");
+
+  const message =
+    `🛍️ *THE SWEET OVEN — YOUR CART*\n\n` +
+    `${productSummary}\n\n` +
+    `━━━━━━━━━━━━━━\n` +
+    `*Total: ${formatPrice(pendingOrder.totalPaise)}*\n` +
+    `━━━━━━━━━━━━━━\n\n` +
+    `Here are the items in your current cart. ❤️`;
+
+  await sendTextMessage(sender, message);
 }
 
 async function handleInteractiveMessage({
@@ -166,40 +93,128 @@ async function handleInteractiveMessage({
     console.log("Category title:", selectedTitle);
 
     switch (selectedId) {
-      case "CAKES":
-        await sendTextMessage(
-          sender,
-          "🎂 Great choice! You've selected Cakes. We'll show you our available cakes shortly.",
-        );
-        break;
+      case "CAKES": {
+        const category = EXPLORE_CATEGORIES[selectedId] || null;
 
-      case "PASTRIES":
-        await sendTextMessage(
+        await sendExploreProducts({
           sender,
-          "🍰 Delicious! You've selected Pastries. We'll show you our available pastries shortly.",
-        );
-        break;
+          businessId: conversation.businessId,
+          category,
+          sendTextMessage,
+          sendInteractiveList,
+        });
 
-      case "COOKIES_BROWNIES":
-        await sendTextMessage(
-          sender,
-          "🍪 You've selected Cookies & Brownies. Sweet treats coming up!",
-        );
         break;
+      }
 
-      case "SPECIAL_TREATS":
-        await sendTextMessage(
-          sender,
-          "🧁 You've selected Special Treats. Something delicious is waiting for you!",
-        );
-        break;
+      case "PASTRIES": {
+        const category = EXPLORE_CATEGORIES[selectedId] || null;
 
-      case "VIEW_ALL":
-        await sendTextMessage(
+        await sendExploreProducts({
           sender,
-          "🥐 You've selected View All Products. We'll show you our complete catalogue shortly.",
-        );
+          businessId: conversation.businessId,
+          category,
+          sendTextMessage,
+          sendInteractiveList,
+        });
+
         break;
+      }
+
+      case "COOKIES_BROWNIES": {
+        const category = EXPLORE_CATEGORIES[selectedId] || null;
+
+        await sendExploreProducts({
+          sender,
+          businessId: conversation.businessId,
+          category,
+          sendTextMessage,
+          sendInteractiveList,
+        });
+
+        break;
+      }
+
+      case "SPECIAL_TREATS": {
+        const category = EXPLORE_CATEGORIES[selectedId] || null;
+
+        await sendExploreProducts({
+          sender,
+          businessId: conversation.businessId,
+          category,
+          sendTextMessage,
+          sendInteractiveList,
+        });
+
+        break;
+      }
+
+      case "VIEW_ALL": {
+        const category = EXPLORE_CATEGORIES[selectedId] || null;
+
+        await sendExploreProducts({
+          sender,
+          businessId: conversation.businessId,
+          category,
+          sendTextMessage,
+          sendInteractiveList,
+        });
+
+        break;
+      }
+
+      case selectedId.startsWith("PRODUCT:") ? selectedId : "": {
+        const productId = selectedId.replace("PRODUCT:", "");
+
+        const product = await Product.findOne({
+          _id: productId,
+          businessId: conversation.businessId,
+          isAvailable: true,
+        }).lean();
+
+        if (!product) {
+          await sendTextMessage(
+            sender,
+            "Sorry, this product is currently unavailable. Please explore our menu again.",
+          );
+          break;
+        }
+
+        conversation.context = {
+          ...conversation.context,
+          exploreSelection: {
+            productId: product._id,
+          },
+        };
+
+        await conversation.save();
+
+        const price = formatPrice(product.pricePaise);
+
+        const productDetails = [
+          `*${product.name}*`,
+          "",
+          product.description,
+          `Price: ${price}`,
+          `Unit: ${product.unit}`,
+        ]
+          .filter(Boolean)
+          .join("\n");
+
+        await sendTextMessage(sender, productDetails);
+
+        await sendInteractiveButtons(
+          sender,
+          "What would you like to do next?",
+          [
+            { id: "ADD_TO_ORDER", title: "Add to Order" },
+            { id: "EXPLORE", title: "Explore More" },
+            { id: "BACK_MENU", title: "Main Menu" },
+          ],
+        );
+
+        break;
+      }
 
       default:
         console.log("Unknown list reply ID:", selectedId);
@@ -224,6 +239,52 @@ async function handleInteractiveMessage({
   console.log("Customer:", sender);
   console.log("Selected button:", buttonId);
 
+  if (buttonId.startsWith("EXPLORE_QUANTITY:")) {
+    const quantity = Number(buttonId.replace("EXPLORE_QUANTITY:", ""));
+
+    const selectedProductId = conversation.context?.exploreSelection?.productId;
+
+    if (
+      !selectedProductId ||
+      !Number.isSafeInteger(quantity) ||
+      quantity <= 0 ||
+      quantity > 3
+    ) {
+      await sendTextMessage(
+        sender,
+        "Sorry, this quantity selection is invalid. Please select your product again.",
+      );
+
+      return;
+    }
+
+    const product = await Product.findOne({
+      _id: selectedProductId,
+      businessId: conversation.businessId,
+      isAvailable: true,
+    }).lean();
+
+    if (!product) {
+      await sendTextMessage(
+        sender,
+        "Sorry, this product is currently unavailable. Please explore our menu again.",
+      );
+
+      return;
+    }
+
+    await addExploreSelectionToCart({
+      sender,
+      conversation,
+      productId: product._id,
+      quantity,
+      sendTextMessage,
+      sendInteractiveButtons,
+    });
+
+    return;
+  }
+
   // Handle payment selections separately because their IDs
   // contain a dynamic order ID.
   if (
@@ -241,6 +302,55 @@ async function handleInteractiveMessage({
   }
 
   switch (buttonId) {
+    case "MANAGE_CART":
+      await sendPendingCartSummary({
+        sender,
+        conversation,
+        sendTextMessage,
+      });
+      break;
+
+    case "ADD_TO_ORDER": {
+      const selectedProductId =
+        conversation.context?.exploreSelection?.productId;
+
+      if (!selectedProductId) {
+        await sendTextMessage(
+          sender,
+          "Sorry, we couldn't identify your selected product. Please explore our menu again.",
+        );
+        break;
+      }
+
+      // Fetch the product again to verify availability.
+      const product = await Product.findOne({
+        _id: selectedProductId,
+        businessId: conversation.businessId,
+        isAvailable: true,
+      }).lean();
+
+      if (!product) {
+        await sendTextMessage(
+          sender,
+          "Sorry, this product is currently unavailable. Please explore our menu again.",
+        );
+
+        break;
+      }
+
+      await sendInteractiveButtons(
+        sender,
+        `How many units of *${product.name}* would you like?`,
+        [
+          { id: "EXPLORE_QUANTITY:1", title: "1" },
+          { id: "EXPLORE_QUANTITY:2", title: "2" },
+          { id: "EXPLORE_QUANTITY:3", title: "3" },
+        ],
+      );
+
+      break;
+    }
+
     case "EXPLORE":
       await sendInteractiveList(
         sender,
