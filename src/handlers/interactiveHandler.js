@@ -18,10 +18,46 @@ const EXPLORE_CATEGORIES = {
   SPECIAL_TREATS: "special-treats",
 };
 
+function getValidSelectedCartItem(conversation) {
+  const pendingOrder = conversation.context?.pendingOrder;
+  const selection = conversation.context?.selectedCartItem;
+
+  if (
+    conversation.currentState !== "AWAITING_CUSTOMER_CONFIRMATION" ||
+    pendingOrder?.orderId ||
+    !pendingOrder?.cartId ||
+    !Array.isArray(pendingOrder.items) ||
+    !selection ||
+    selection.cartId !== pendingOrder.cartId ||
+    !Number.isSafeInteger(selection.itemIndex) ||
+    selection.itemIndex < 0 ||
+    selection.itemIndex >= pendingOrder.items.length
+  ) {
+    return null;
+  }
+
+  const item = pendingOrder.items[selection.itemIndex];
+
+  if (
+    !item?.productId ||
+    item.productId.toString() !== selection.productId?.toString() ||
+    item.quantity !== selection.quantity
+  ) {
+    return null;
+  }
+
+  return {
+    pendingOrder,
+    selection,
+    item,
+  };
+}
+
 async function sendPendingCartSummary({
   sender,
   conversation,
   sendTextMessage,
+  sendInteractiveList,
 }) {
   const pendingOrder = conversation.context?.pendingOrder;
 
@@ -52,22 +88,36 @@ async function sendPendingCartSummary({
     return;
   }
 
-  const productSummary = pendingOrder.items
-    .map(
-      (item) =>
-        `• ${item.name} × ${item.quantity} — ${formatPrice(item.lineTotalPaise)}`,
-    )
-    .join("\n");
+  // WhatsApp interactive lists support a maximum of 10 rows.
+  if (pendingOrder.items.length > 10) {
+    await sendTextMessage(
+      sender,
+      "Your cart contains more than 10 items. Please use Modify Cart to manage it through our catalogue. ❤️",
+    );
+    return;
+  }
 
-  const message =
-    `🛍️ *THE SWEET OVEN — YOUR CART*\n\n` +
-    `${productSummary}\n\n` +
-    `━━━━━━━━━━━━━━\n` +
-    `*Total: ${formatPrice(pendingOrder.totalPaise)}*\n` +
-    `━━━━━━━━━━━━━━\n\n` +
-    `Here are the items in your current cart. ❤️`;
+  const rows = pendingOrder.items.map((item, index) => ({
+    id: `CART_ITEM:${index}`,
+    title: item.name.slice(0, 24),
+    description: `Qty: ${item.quantity} | ${formatPrice(
+      item.lineTotalPaise,
+    )}`.slice(0, 72),
+  }));
 
-  await sendTextMessage(sender, message);
+  await sendInteractiveList(
+    sender,
+    `🛍️ Your cart total is ${formatPrice(
+      pendingOrder.totalPaise,
+    )}.\n\nSelect an item to manage it.`,
+    "Manage Cart",
+    [
+      {
+        title: "Your Cart Items",
+        rows,
+      },
+    ],
+  );
 }
 
 async function handleInteractiveMessage({
@@ -89,6 +139,61 @@ async function handleInteractiveMessage({
     if (!selectedId) return;
 
     console.log("Customer:", sender);
+
+    if (selectedId.startsWith("CART_ITEM:")) {
+      const itemIndex = Number(selectedId.replace("CART_ITEM:", ""));
+
+      const pendingOrder = conversation.context?.pendingOrder;
+
+      // Validate the cart before processing the selection.
+      if (
+        conversation.currentState !== "AWAITING_CUSTOMER_CONFIRMATION" ||
+        pendingOrder?.orderId ||
+        !Array.isArray(pendingOrder?.items) ||
+        !Number.isSafeInteger(itemIndex) ||
+        itemIndex < 0 ||
+        itemIndex >= pendingOrder.items.length
+      ) {
+        await sendTextMessage(
+          sender,
+          "This cart selection is no longer valid. Please open Manage Cart again. ❤️",
+        );
+        return;
+      }
+
+      const selectedItem = pendingOrder.items[itemIndex];
+
+      // Remember exactly which cart item the customer selected.
+      conversation.context = {
+        ...conversation.context,
+        selectedCartItem: {
+          cartId: pendingOrder.cartId,
+          productId: selectedItem.productId,
+          itemIndex,
+          quantity: selectedItem.quantity,
+        },
+      };
+
+      conversation.lastMessageAt = new Date();
+
+      await conversation.save();
+
+      await sendInteractiveButtons(
+        sender,
+        `Would you like to remove *${selectedItem.name}* from your cart?\n\n` +
+          `Quantity: ${selectedItem.quantity}\n` +
+          `Price: ${formatPrice(selectedItem.lineTotalPaise)}`,
+        [
+          { id: "CONFIRM_REMOVE_ITEM", title: "Remove Item" },
+          { id: "KEEP_SELECTED_ITEM", title: "Keep Item" },
+        ],
+      );
+
+      return;
+
+      return;
+    }
+
     console.log("Selected category:", selectedId);
     console.log("Category title:", selectedTitle);
 
@@ -301,12 +406,157 @@ async function handleInteractiveMessage({
     return;
   }
 
+  if (buttonId === "KEEP_SELECTED_ITEM" || buttonId === "CONFIRM_REMOVE_ITEM") {
+    const selected = getValidSelectedCartItem(conversation);
+
+    if (!selected) {
+      await sendTextMessage(
+        sender,
+        "This cart selection is no longer valid. Please open Manage Cart and select an item again. ❤️",
+      );
+      return;
+    }
+
+    const { pendingOrder, selection, item } = selected;
+
+    // Customer decided to keep the item.
+    if (buttonId === "KEEP_SELECTED_ITEM") {
+      const { selectedCartItem, ...remainingContext } =
+        conversation.context || {};
+
+      conversation.context = remainingContext;
+      conversation.lastMessageAt = new Date();
+
+      await conversation.save();
+
+      await sendTextMessage(
+        sender,
+        `No problem! ❤️ *${item.name}* will remain in your cart.`,
+      );
+
+      await sendPendingCartSummary({
+        sender,
+        conversation,
+        sendTextMessage,
+        sendInteractiveList,
+      });
+
+      return;
+    }
+
+    // Customer confirmed removal.
+    // Recalculate remaining item totals using their saved price snapshots.
+    const remainingItems = [];
+    let totalPaise = 0;
+    let invalidCart = false;
+
+    for (let index = 0; index < pendingOrder.items.length; index++) {
+      if (index === selection.itemIndex) {
+        continue;
+      }
+
+      const cartItem = pendingOrder.items[index];
+
+      if (
+        !Number.isSafeInteger(cartItem.quantity) ||
+        cartItem.quantity <= 0 ||
+        !Number.isSafeInteger(cartItem.unitPricePaise) ||
+        cartItem.unitPricePaise < 0
+      ) {
+        invalidCart = true;
+        break;
+      }
+
+      const lineTotalPaise = cartItem.unitPricePaise * cartItem.quantity;
+
+      if (!Number.isSafeInteger(lineTotalPaise)) {
+        invalidCart = true;
+        break;
+      }
+
+      totalPaise += lineTotalPaise;
+
+      if (!Number.isSafeInteger(totalPaise)) {
+        invalidCart = true;
+        break;
+      }
+
+      remainingItems.push({
+        ...cartItem,
+        lineTotalPaise,
+      });
+    }
+
+    if (invalidCart) {
+      await sendTextMessage(
+        sender,
+        "We couldn't safely update your cart. No changes have been made. Please contact our team for assistance. ❤️",
+      );
+      return;
+    }
+
+    // Remove the temporary selection.
+    const {
+      selectedCartItem,
+      pendingOrder: currentPendingOrder,
+      ...remainingContext
+    } = conversation.context || {};
+
+    // If the last item was removed, clear the pending cart.
+    if (remainingItems.length === 0) {
+      conversation.context = remainingContext;
+      conversation.currentState = "IDLE";
+      conversation.lastMessageAt = new Date();
+
+      await conversation.save();
+
+      await sendTextMessage(
+        sender,
+        `*${item.name}* has been removed successfully. ❤️\n\n` +
+          "Your cart is now empty.\n\n" +
+          "You can explore our menu again whenever you're ready!",
+      );
+
+      return;
+    }
+
+    // Save the updated cart and recalculated total.
+    conversation.context = {
+      ...remainingContext,
+      pendingOrder: {
+        ...pendingOrder,
+        items: remainingItems,
+        totalPaise,
+      },
+    };
+
+    conversation.lastMessageAt = new Date();
+
+    await conversation.save();
+
+    await sendTextMessage(
+      sender,
+      `*${item.name}* has been removed from your cart successfully. ❤️`,
+    );
+
+    // Display the updated cart.
+    await sendPendingCartSummary({
+      sender,
+      conversation,
+      sendTextMessage,
+      sendInteractiveList,
+    });
+
+    return;
+  }
+
   switch (buttonId) {
     case "MANAGE_CART":
       await sendPendingCartSummary({
         sender,
         conversation,
         sendTextMessage,
+        sendInteractiveList,
       });
       break;
 
