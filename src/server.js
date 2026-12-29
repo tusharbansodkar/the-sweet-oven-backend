@@ -3,6 +3,7 @@ const connectDB = require("./config/db");
 const express = require("express");
 const orderRoutes = require("./routes/orderRoutes");
 const paymentRoutes = require("./routes/paymentRoutes");
+const authRoutes = require("./routes/authRoutes");
 
 const {
   verifyWebhook,
@@ -31,6 +32,8 @@ app.post("/webhook", receiveWebhook);
 
 app.use("/api/orders", orderRoutes);
 app.use("/api/payments", paymentRoutes);
+
+app.use("/api/auth", authRoutes);
 
 function startServer() {
   connectDB().then(() => {
